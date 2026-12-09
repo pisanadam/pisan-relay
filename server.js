@@ -369,6 +369,15 @@ class Session {
       if (p.channel !== "pisan:web") return;
       try {
         const e = JSON.parse(p.data.toString());
+        // Kicks and touches from the league (shot, power, curl, lob, pass, cross, header, control, drag,
+        // touch…): each once, as a body animation for the player who made it.
+        if (Array.isArray(e.kk)) {
+          for (const k of e.kk) {
+            if (!Array.isArray(k) || !(k[0] > (this.kkSeq || 0))) continue;
+            this.kkSeq = k[0];
+            (this.anims = this.anims || []).push([String(k[1]).slice(0, 8), "k", String(k[2]), k[3] === "L" ? "L" : "R"]);
+          }
+        }
         if (e.texts) this.send({ t: "texts", list: e.texts });
         if (e.disp) { this.disp = e.disp; this.regionAt = null; }
         this.extras = e;

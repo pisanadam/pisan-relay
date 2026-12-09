@@ -1905,6 +1905,64 @@
       mY(k * (45 + f * -20)); mZ(k * f1 * -20); mX(f1 * -80); mY(k * -45);
     }
   }
+  /*
+   * A footballer's strike, drawn on the player's body: the leg on the ball's side swings back, comes through
+   * and follows on; the arms open for balance (wide on a power shot), the hips turn into it, the body leans
+   * back to lift a chip. A pass is played with the side of the foot, a curler wraps across the body, a first
+   * touch cushions the ball, a drag-back rolls it back under the sole, a header nods into it.
+   *   kind: [ms, back, strike, arms, lean, twist, foot turned out, across the body]
+   */
+  const KICKS = {
+    shot: [520, 0.7, -1.25, 0.7, -0.1, 0.25, 0, 0], power: [620, 1.05, -1.65, 1.3, -0.22, 0.38, 0, 0],
+    drive: [520, 0.8, -1.2, 0.9, 0.15, 0.28, 0, 0], curl: [560, 0.75, -1.15, 0.8, -0.08, 0.45, 0, 0.55],
+    lob: [520, 0.6, -0.95, 0.6, -0.32, 0.15, 0, 0], pass: [420, 0.35, -0.55, 0.3, 0, 0.18, 0.9, 0],
+    cross: [600, 0.85, -1.4, 1.0, -0.12, 0.45, 0, 0.3], punt: [620, 0.9, -1.75, 0.9, -0.2, 0.2, 0, 0],
+    control: [360, 0, -0.45, 0.25, 0.1, 0, 0.6, 0], touch: [260, 0.15, -0.4, 0.12, 0, 0.05, 0.3, 0],
+    drag: [520, 0, 0, 0.35, 0.1, 0, 0, 0], header: [440, 0, 0, 0.45, 0, 0, 0, 0], throw: [520, 0, 0, 0, 0, 0, 0, 0]
+  };
+  const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+  function kickPose(a, now) {
+    const k = KICKS[a.kick.kind] || KICKS.shot, t = (now - a.kick.at) / k[0];
+    for (const part of [a.legR, a.legL, a.armR, a.armL]) { part.rotation.y = 0; part.rotation.z = 0; }
+    a.torso.rotation.y = 0;
+    if (t >= 1 || t < 0) { a.kick = null; return; }
+    const right = a.kick.foot !== "L", side = right ? 1 : -1;
+    const leg = right ? a.legR : a.legL, plant = right ? a.legL : a.legR;
+    const arm = right ? a.armR : a.armL, other = right ? a.armL : a.armR;
+    const bell = Math.sin(Math.PI * t);
+    if (a.kick.kind === "drag") {
+      // Sole on the ball: foot forward onto it, then rolled back under the body as the player turns.
+      leg.rotation.x = t < 0.4 ? -0.75 * ease(t / 0.4) : t < 0.8 ? -0.75 + 1.25 * ease((t - 0.4) / 0.4) : 0.5 * (1 - ease((t - 0.8) / 0.2));
+      a.torso.rotation.y = side * 0.5 * bell;
+      a.torso.rotation.x += 0.12 * bell;
+    } else if (a.kick.kind === "header") {
+      // A little hop, back, then the nod through the ball.
+      const nod = t < 0.45 ? -0.35 * ease(t / 0.45) : -0.35 + 0.95 * ease((t - 0.45) / 0.3) - 0.6 * ease((t - 0.75) / 0.25);
+      a.torso.rotation.x += nod;
+      a.head.rotation.x += nod * 0.8;
+      a.body.position.y += 0.28 * bell;
+      a.legR.rotation.x += 0.35 * bell; a.legL.rotation.x += 0.35 * bell;
+    } else if (a.kick.kind === "throw") {
+      // A keeper's throw: both arms up behind the head, then over and out.
+      const arc = t < 0.5 ? -2.7 * ease(t / 0.5) : -2.7 + 2.2 * ease((t - 0.5) / 0.5);
+      a.armR.rotation.x = a.armL.rotation.x = arc;
+      a.torso.rotation.x += t < 0.5 ? -0.2 * ease(t / 0.5) : -0.2 + 0.45 * ease((t - 0.5) / 0.5) * (1 - t);
+    } else {
+      // Back-swing, strike, follow-through.
+      const back = k[1], strike = k[2];
+      leg.rotation.x = t < 0.35 ? back * ease(t / 0.35) : t < 0.5 ? back + (strike - back) * ease((t - 0.35) / 0.15) : strike * (1 - ease((t - 0.5) / 0.5));
+      plant.rotation.x += 0.18 * bell;
+      leg.rotation.y = side * k[6] * bell;
+      leg.rotation.z = -side * 0.22 * k[6] * bell + side * k[7] * Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.25) / 0.7)));
+      a.torso.rotation.y = side * k[5] * Math.sin(Math.PI * Math.min(1, t * 1.3));
+      a.torso.rotation.x += k[4] * bell;
+    }
+    // Arms out for balance; the arm opposite the kicking leg swings forward with it.
+    const wide = k[3] * bell;
+    a.armR.rotation.z -= wide; a.armL.rotation.z += wide;
+    if (a.kick.kind !== "throw") { other.rotation.x -= 0.6 * k[3] * bell; arm.rotation.x += 0.35 * k[3] * bell; }
+  }
+
   /* Walking: distance and bob amount, as Minecraft works them out per tick. */
   function fpWalk(x, z, dt, ground) {
     if (!lastPos) lastPos = { x, z };
@@ -3053,7 +3111,12 @@
     if (clockOff === null || off < clockOff) clockOff = off; else clockOff += 0.02; // follows slow clock drift
     wobble = wobble * 0.95 + (off - clockOff) * 0.05;
     snaps.push({ at: o.ts + clockOff, d: o }); if (snaps.length > 16) snaps.shift();
-    if (o.an) for (const [id, k] of o.an) { if (id === myId && k === "h") fpHurt(); const a = avatars.get(id); if (!a) continue; if (k === "s") a.swingAt = performance.now(); else a.hurtAt = performance.now(); }
+    if (o.an) for (const [id, k, kind, foot] of o.an) {
+      const a = avatars.get(id);
+      if (k === "k") { if (a && a.legR) a.kick = { at: performance.now(), kind, foot }; continue; }
+      if (id === myId && k === "h") fpHurt();
+      if (!a) continue; if (k === "s") a.swingAt = performance.now(); else a.hurtAt = performance.now();
+    }
   }
   function sample() {
     if (!snaps.length) return null;
@@ -3173,6 +3236,7 @@
         a.armR.rotation.x += 0.4 * c; a.armL.rotation.x += 0.4 * c;
         a.legR.position.z = a.legL.position.z = -4 * c * PX; a.legR.position.y = a.legL.position.y = (12 - 0.2 * c) * PX;
         a.body.position.y = -0.125 * c;
+        if (a.kick) kickPose(a, now);
         a.root.visible = !(isMe && !thirdPerson && !cam);
       }
       for (const [id, a] of avatars) if (!seen.has(id)) { scene.remove(a.root); avatars.delete(id); }
